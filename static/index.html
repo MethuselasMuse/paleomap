@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PaleoMap Studio</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="data:,">
+</head>
+<body>
+
+<aside>
+  <div>
+    <h1>PaleoMap Studio</h1>
+    <div id="status">Connecting to backend...</div>
+  </div>
+
+  <!-- 1. AGE -->
+  <div class="section">
+    <div class="section-title">1. Age</div>
+    <div class="row">
+      <label>Age (Ma) <input type="number" id="age" value="0" min="0" max="250" step="1"></label>
+      <label>&nbsp;<input type="range" id="ageSlider" min="0" max="250" step="1" value="0"></label>
+    </div>
+    <div class="hint" id="gridHint"></div>
+  </div>
+
+  <!-- 2. EXTENT & PROJECTION -->
+  <div class="section">
+    <div class="section-title">2. Extent &amp; Projection (0–360° supported)</div>
+    <div class="row">
+      <label>West (°) <input type="number" id="west" value="-70" step="any"></label>
+      <label>East (°) <input type="number" id="east" value="90" step="any"></label>
+    </div>
+    <div class="row">
+      <label>South (°) <input type="number" id="south" value="-80" step="any"></label>
+      <label>North (°) <input type="number" id="north" value="20" step="any"></label>
+    </div>
+    <div class="row">
+      <label>Output Width (px) <input type="number" id="outWidth" value="3000" min="400" max="8000" step="100"></label>
+      <label>Projection
+        <select id="projection">
+          <option value="equirectangular" selected>Equirectangular (cos φ)</option>
+          <option value="mercator">Mercator</option>
+        </select>
+      </label>
+    </div>
+    <div class="btn-group">
+      <button id="fitBtn" class="secondary" title="Set the box around the markers as they were at this age">Fit box to markers</button>
+      <button id="globeBtn" class="secondary">Whole globe</button>
+    </div>
+  </div>
+
+  <!-- 3. OCEAN & LAYERS -->
+  <div class="section">
+    <div class="section-title">3. Ocean &amp; Layers</div>
+    <label>Ocean floor
+      <select id="style">
+        <option value="paleodepth" selected>Paleo-depth (from seafloor age), shaded</option>
+        <option value="age">Seafloor age (colour scale)</option>
+      </select>
+    </label>
+    <div class="row">
+      <label>Z-Exaggeration <input type="number" id="zFactor" value="20" min="0.5" max="200" step="0.5"></label>
+      <label>Azimuth (°) <input type="number" id="azimuth" value="315" min="0" max="360"></label>
+      <label>Altitude (°) <input type="number" id="altitude" value="45" min="5" max="90"></label>
+    </div>
+    <label class="checkbox-row"><input type="checkbox" id="multidir" checked> Multidirectional hillshade</label>
+    <div class="row">
+      <label>Land colour <input type="color" id="landColor" value="#c9c3b4"></label>
+      <label>Shelf colour <input type="color" id="shelfColor" value="#a9d8e8"></label>
+    </div>
+    <label class="checkbox-row"><input type="checkbox" id="showContinents" checked> Continental crust &amp; shelves (model polygons)</label>
+    <label class="checkbox-row"><input type="checkbox" id="showCoastlines" checked> Land (today's coastlines, moved with their plates)</label>
+    <label class="checkbox-row"><input type="checkbox" id="showPlates"> Plate boundaries at this age (model)</label>
+    <label class="checkbox-row"><input type="checkbox" id="showFaults"> Active faults (GEM) – MUST ATTRIBUTE Styron &amp; Pagani 2020 / GEM, CC BY-SA</label>
+    <label class="checkbox-row"><input type="checkbox" id="graticule" checked> Graticule</label>
+    <label class="checkbox-row"><input type="checkbox" id="ageLabel" checked> Age label</label>
+    <label class="checkbox-row"><input type="checkbox" id="legend" checked> Legend</label>
+    <label class="checkbox-row"><input type="checkbox" id="attribution" checked> Attribution</label>
+  </div>
+
+  <!-- 4. GEOJSON OVERLAY -->
+  <div class="section">
+    <div class="section-title">4. Markers (GeoJSON, present-day coordinates)</div>
+    <textarea id="geojsonText" spellcheck="false"></textarea>
+    <input type="file" id="geojsonFile" accept=".geojson,.json">
+    <div class="row">
+      <label>Colour <input type="color" id="overlayColor" value="#ff3b30"></label>
+      <label>Line Width <input type="number" id="lineWidth" value="2.5" min="0.5" max="15" step="0.5"></label>
+      <label>Point Radius <input type="number" id="pointRadius" value="6" min="1" max="25" step="0.5"></label>
+    </div>
+    <div class="row">
+      <label class="checkbox-row"><input type="checkbox" id="tracks"> Motion paths (age → today)</label>
+      <label>Step (Myr) <input type="number" id="trackStep" value="5" min="0.5" max="50" step="0.5"></label>
+    </div>
+    <label class="checkbox-row" title="Adds a hollow marker at the point on the opposite side of the globe from each marker, at the chosen age"><input type="checkbox" id="antipode"> Antipode (adds “ap- ” markers on the opposite side of the globe)</label>
+    <div class="hint">Each marker is moved with the plate it sits on today. Ocean-floor markers younger than the chosen age are left off the map (listed in the status line). Add <code>"color"</code> to a feature's properties to colour it individually.</div>
+  </div>
+
+  <!-- ACTIONS -->
+  <div class="section">
+    <div class="btn-group">
+      <button id="renderBtn">Render Map</button>
+      <button id="downloadBtn" class="secondary">Download PNG</button>
+    </div>
+  </div>
+</aside>
+
+<main>
+  <canvas id="mapCanvas" width="1200" height="800"></canvas>
+</main>
+
+<script src="script.js"></script>
+</body>
+</html>
