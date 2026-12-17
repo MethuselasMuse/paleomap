@@ -31,6 +31,15 @@ function setStatus(msg, isError = false) {
 
 $('geojsonText').value = JSON.stringify(SAMPLE_GEOJSON, null, 2);
 
+function syncLandControls() {
+  const relief = $('landStyle').value === 'relief';
+  document.querySelectorAll('.flat-only').forEach(el => el.classList.toggle('hidden', relief));
+  document.querySelectorAll('.relief-only').forEach(el => el.classList.toggle('hidden', !relief));
+  $('reliefZ').disabled = !relief;
+}
+$('landStyle').addEventListener('change', () => { syncLandControls(); if (lastRender) render(); });
+syncLandControls();
+
 fetch('api/info').then(r => r.json()).then(info => {
   $('age').max = info.max_age; $('ageSlider').max = info.max_age;
   const ga = info.grid_ages;
@@ -62,7 +71,7 @@ $('geojsonFile').addEventListener('change', async (e) => {
 });
 
 $('renderBtn').addEventListener('click', () => render());
-$('antipode').addEventListener('change', () => { if (lastRender) render(); });
+['antipode', 'legend', 'showPlateNames'].forEach(id => $(id).addEventListener('change', () => { if (lastRender) render(); }));
 
 $('downloadBtn').addEventListener('click', () => {
   if (!lastRender) { setStatus('Nothing to download yet. Render first.', true); return; }
@@ -77,7 +86,8 @@ $('downloadBtn').addEventListener('click', () => {
 });
 
 $('globeBtn').addEventListener('click', () => {
-  $('west').value = -180; $('east').value = 180; $('south').value = -85; $('north').value = 85;
+  $('west').value = -180; $('east').value = 180; $('south').value = -90; $('north').value = 90;
+  $('projection').value = 'equirectangular';
 });
 
 $('fitBtn').addEventListener('click', async () => {
@@ -170,7 +180,8 @@ async function render() {
     continents: $('showContinents').checked,
     coastlines: $('showCoastlines').checked,
     plates: $('showPlates').checked,
-    faults: $('showFaults').checked && !$('showFaults').disabled
+    faults: $('showFaults').checked && !$('showFaults').disabled,
+    plateNames: $('showPlateNames').checked
   };
   const body = {
     age, extent, outW: dims.outW, outH: dims.outH, proj, style, layers,
@@ -178,6 +189,9 @@ async function render() {
       zFactor: parseFloat($('zFactor').value), azimuth: parseFloat($('azimuth').value),
       altitude: parseFloat($('altitude').value), multidir: $('multidir').checked
     },
+    plateNameMinArea: parseFloat($('plateNameMinArea').value) || 0,
+    landStyle: $('landStyle').value,
+    reliefZ: parseFloat($('reliefZ').value) || 0,
     geojson: parsed.geo,
     tracks: $('tracks').checked,
     trackStep: parseFloat($('trackStep').value) || 5
@@ -216,6 +230,8 @@ async function render() {
 
     // 2. continental crust / shelves, then land
     const lw = Math.max(1, dims.outW * 0.00045);
+    const reliefLand = !!data.land_png;
+    if (reliefLand) ctx.drawImage(await loadImage(data.land_png), 0, 0, dims.outW, dims.outH);
     if (data.continents) fillPolygons(ctx, data.continents, projectFull, $('shelfColor').value, null, 0);
     if (data.coastlines) fillPolygons(ctx, data.coastlines, projectFull, $('landColor').value, null, 0);
 
@@ -228,22 +244,40 @@ async function render() {
     if (data.plates) drawPlateBoundaries(ctx, data.plates, projectFull, dims);
 
     // 4. graticule
-    if ($('graticule').checked) drawGraticule(ctx, extent, dims, project);
+    const furniture = $('legend').checked;
+    if (furniture) drawGraticule(ctx, extent, dims, project);
+
+    // 4b. plate names (placed before marker labels so markers steer around them);
+    // furniture boxes are reserved first so no label lands under them
+    placedLabels = [];
+    const bottomReserve = furniture ? Math.round(Math.max(22, Math.round(dims.outW * 0.0115)) * 2.1) : 0;
+    const attribOpt = { faults: !!data.faults, style, relief: !!data.land_png };
+    if (furniture) placedLabels.push(drawScaleBar(ctx, extent, dims, bottomReserve, true));
+    if ($('attribution').checked) placedLabels.push(drawAttribution(ctx, dims, attribOpt, bottomReserve, true));
+    if (data.points) {
+      const rr = (parseFloat($('pointRadius').value) || 6) * Math.max(1, dims.outW / 1200) + 1;
+      for (const f of data.points.features) {
+        if (!f.geometry || f.geometry.type !== 'Point') continue;
+        const [px, py] = projectFull(...f.geometry.coordinates);
+        placedLabels.push({ x1: px - rr, y1: py - rr, x2: px + rr, y2: py + rr });
+      }
+    }
+    if (data.plate_names) drawPlateNames(ctx, data.plate_names, projectFull, dims);
 
     // 5. markers (and motion paths)
-    placedLabels = [];
-    const legendOpt = { style, plates: !!data.plates, faults: !!data.faults, antipodes: $('antipode').checked && !!data.points };
-    if ($('ageLabel').checked) placedLabels.push(drawAgeLabel(ctx, dims, data.age, true));
-    if ($('legend').checked) { const lb = drawLegend(ctx, dims, { ...legendOpt, measureOnly: true }); if (lb) placedLabels.push(lb); }
+    const legendOpt = { style, reliefLand, age: data.age, plates: !!data.plates, faults: !!data.faults, antipodes: $('antipode').checked && !!data.points };
+    if (furniture) placedLabels.push(drawAgeLabel(ctx, dims, data.age, true));
+    if (furniture) { const lb = drawLegend(ctx, dims, { ...legendOpt, measureOnly: true }); if (lb) placedLabels.push(lb); }
     let drawn = { count: 0, antipodes: 0 };
     if (data.points) drawn = drawMarkers(ctx, data.points, projectFull, dims);
 
     // 6. furniture
-    const bottomReserve = $('graticule').checked ? Math.round(Math.max(22, Math.round(dims.outW * 0.0115)) * 2.1) : 0;
-    drawScaleBar(ctx, extent, dims, bottomReserve);
-    if ($('ageLabel').checked) drawAgeLabel(ctx, dims, data.age);
-    if ($('legend').checked) drawLegend(ctx, dims, legendOpt);
-    if ($('attribution').checked) drawAttribution(ctx, dims, { faults: !!data.faults, style }, bottomReserve);
+    if (furniture) {
+      drawScaleBar(ctx, extent, dims, bottomReserve);
+      drawAgeLabel(ctx, dims, data.age);
+      drawLegend(ctx, dims, legendOpt);
+    }
+    if ($('attribution').checked) drawAttribution(ctx, dims, attribOpt, bottomReserve);
 
     lastRender = { age: data.age, extent };
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
@@ -430,7 +464,7 @@ function drawGraticule(ctx, extent, dims, project) {
 
 // --- SCALE BAR (GEBCO Studio, miles + km) ------------------------------------
 
-function drawScaleBar(ctx, extent, dims, bottomReserve = 0) {
+function drawScaleBar(ctx, extent, dims, bottomReserve = 0, measureOnly = false) {
   const meanLatRad = ((extent.south + extent.north) / 2) * Math.PI / 180;
   const lonSpan = extent.east - extent.west;
   const totalKm = lonSpan * 111.32 * Math.max(0.05, Math.cos(meanLatRad));
@@ -451,6 +485,7 @@ function drawScaleBar(ctx, extent, dims, bottomReserve = 0) {
   const margin = Math.max(14, Math.round(dims.outW * 0.008));
   const bx = margin;
   const by = dims.outH - boxH - margin - bottomReserve;
+  if (measureOnly) { ctx.restore(); return { x1: bx, y1: by, x2: bx + boxW, y2: by + boxH }; }
   ctx.fillStyle = 'rgba(8, 19, 45, 0.78)';
   ctx.fillRect(bx, by, boxW, boxH);
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
@@ -498,8 +533,15 @@ function drawLegend(ctx, dims, opt) {
   const fontSize = Math.max(16, Math.round(dims.outW * 0.0075));
   const pad = Math.round(fontSize * 0.6);
   const rows = [];
-  if ($('showCoastlines').checked) rows.push({ swatch: $('landColor').value, label: 'Land (present-day outline)' });
-  if ($('showContinents').checked) rows.push({ swatch: $('shelfColor').value, label: 'Continental crust / shelf' });
+  if (opt.reliefLand) {
+    rows.push({ gradient: ['#3e763a', '#8a9054', '#c4ac78', '#567a4a', '#76806c'], label: 'Land: tropics → subtropics → temperate (illustrative)' });
+    rows.push({ gradient: ['#968464', '#806e60', '#cdc8c4'], label: "Highlands (today's relief, GEBCO)" });
+    if (opt.age <= 34) rows.push({ swatch: '#eef2f6', label: 'Ice sheet (illustrative)' });
+    rows.push({ gradient: ['#b8e2ee', '#80c0de', '#3a78b6'], label: "Continental shelf (today's depth)" });
+  } else {
+    if ($('showCoastlines').checked) rows.push({ swatch: $('landColor').value, label: 'Land (present-day outline)' });
+    if ($('showContinents').checked) rows.push({ swatch: $('shelfColor').value, label: 'Continental crust / shelf' });
+  }
   rows.push({ swatch: gapColor(opt.style), label: 'No ocean-floor age (rifts, margins)' });
   if (opt.plates) for (const k of ['ridge', 'subduction', 'transform', 'other']) rows.push({ line: PLATE_STYLE[k].color, dash: PLATE_STYLE[k].dash, label: PLATE_STYLE[k].label });
   if (opt.faults) rows.push({ line: 'rgba(185, 28, 28, 0.9)', label: "Today's active faults (moved with plates)" });
@@ -541,6 +583,12 @@ function drawLegend(ctx, dims, opt) {
       ctx.arc(sx + fontSize * 0.7, cy, fontSize * 0.38, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(255, 255, 255, 0.9)'; ctx.fill();
       ctx.strokeStyle = r.ring; ctx.lineWidth = Math.max(2, fontSize * 0.16); ctx.stroke();
+    } else if (r.gradient) {
+      const gw = fontSize * 1.4, gh = fontSize * 0.8;
+      const gr = ctx.createLinearGradient(sx, 0, sx + gw, 0);
+      r.gradient.forEach((c, i) => gr.addColorStop(i / (r.gradient.length - 1), c));
+      ctx.fillStyle = gr;
+      ctx.fillRect(sx, cy - fontSize * 0.4, gw, gh);
     } else if (r.swatch) {
       ctx.fillStyle = r.swatch;
       ctx.fillRect(sx, cy - fontSize * 0.4, fontSize * 1.4, fontSize * 0.8);
@@ -557,9 +605,10 @@ function drawLegend(ctx, dims, opt) {
   ctx.restore();
 }
 
-function drawAttribution(ctx, dims, layers, bottomReserve = 0) {
+function drawAttribution(ctx, dims, layers, bottomReserve = 0, measureOnly = false) {
   const parts = ['Plate model & seafloor ages: Müller et al. (2019), CC BY 4.0'];
   if (layers.style !== 'age') parts.push('Depth from age: Stein & Stein (1992)');
+  if (layers.relief) parts.push('Relief: GEBCO Compilation Group (2025) GEBCO_2025 Grid');
   if (layers.faults) parts.push('Faults: Styron & Pagani (2020) / GEM, CC BY-SA 4.0');
   const text = parts.join(' | ');
   const fontSize = Math.max(16, Math.round(dims.outW * 0.0072));
@@ -569,11 +618,51 @@ function drawAttribution(ctx, dims, layers, bottomReserve = 0) {
   const pad = Math.round(fontSize * 0.45);
   const x = dims.outW - metrics.width - pad * 2;
   const y = dims.outH - fontSize - pad * 2 - bottomReserve;
+  if (measureOnly) { ctx.restore(); return { x1: x, y1: y, x2: x + metrics.width + pad * 2, y2: y + fontSize + pad * 2 }; }
   ctx.fillStyle = 'rgba(8, 19, 58, 0.78)';
   ctx.fillRect(x, y, metrics.width + pad * 2, fontSize + pad * 2);
   ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
   ctx.textBaseline = 'alphabetic';
   ctx.fillText(text, x + pad, y + fontSize + pad - 3);
+  ctx.restore();
+}
+
+// --- PLATE NAMES ------------------------------------------------------------
+// Centred at each plate's interior centroid; bigger plates get bigger type and go first.
+// A name that would overlap a larger plate's name is left off.
+function drawPlateNames(ctx, fc, projectFull, dims) {
+  const base = Math.max(18, Math.round(dims.outW * 0.0105));
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const f of fc.features) {
+    const [lon, lat] = f.geometry.coordinates;
+    const [x, y] = projectFull(lon, lat);
+    if (x < 0 || x > dims.outW || y < 0 || y > dims.outH) continue;
+    const area = f.properties.area_mkm2 || 1;
+    const size = Math.round(base * Math.min(1.8, Math.max(0.8, Math.sqrt(area / 20))));
+    const text = f.properties.name.toUpperCase();
+    ctx.font = `italic 700 ${size}px Georgia, serif`;
+    const w = ctx.measureText(text).width + size * 0.15 * text.length;
+    // keep the name inside the frame, then try nudging it up or down off other labels and marker dots
+    const cx = Math.min(dims.outW - w / 2 - 6, Math.max(w / 2 + 6, x));
+    const hit = (b) => placedLabels.some(p => !(b.x2 < p.x1 || b.x1 > p.x2 || b.y2 < p.y1 || b.y1 > p.y2));
+    let b = null, cy = y;
+    for (const dy of [0, 1.5, -1.5, 3, -3]) {
+      const yy = Math.min(dims.outH - size, Math.max(size, y + dy * size));
+      const cand = { x1: cx - w / 2, y1: yy - size * 0.7, x2: cx + w / 2, y2: yy + size * 0.7 };
+      if (!hit(cand)) { b = cand; cy = yy; break; }
+    }
+    if (!b) continue;
+    placedLabels.push(b);
+    const x0 = cx, y0 = cy;
+    if ('letterSpacing' in ctx) ctx.letterSpacing = `${Math.round(size * 0.15)}px`;
+    ctx.lineWidth = Math.max(3, size * 0.2);
+    ctx.strokeStyle = 'rgba(6, 16, 48, 0.85)';
+    ctx.strokeText(text, x0, y0);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+    ctx.fillText(text, x0, y0);
+  }
   ctx.restore();
 }
 

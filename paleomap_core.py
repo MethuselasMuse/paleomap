@@ -130,6 +130,54 @@ AGE_STOPS = [(0, (253, 231, 37)), (20, (160, 218, 57)), (40, (74, 193, 109)),
              (150, (70, 50, 126)), (200, (68, 1, 84))]
 
 
+# Land tint by |latitude| at the chosen age: an illustrative climate-belt palette for a
+# warm world (humid tropics, dry subtropics, temperate forest, cool high latitudes).
+CLIMATE_STOPS = [(0, (62, 118, 58)), (10, (82, 126, 62)), (16, (138, 144, 84)),
+                 (22, (196, 172, 120)), (30, (200, 176, 126)), (36, (140, 146, 92)),
+                 (44, (86, 122, 74)), (58, (70, 106, 76)), (70, (118, 128, 108)),
+                 (90, (150, 150, 138))]
+# Height takes over above ~600 m: rock browns, then pale grey above ~4 km
+HEIGHT_STOPS = [(0, (150, 132, 100)), (1500, (150, 124, 94)), (2800, (128, 110, 96)),
+                (4000, (205, 200, 196)), (6000, (245, 245, 245))]
+# Continental shelves by today's depth (m)
+SHELF_STOPS = [(-1000, (58, 120, 182)), (-400, (84, 152, 205)), (-150, (128, 192, 222)),
+               (-40, (164, 214, 232)), (0, (184, 226, 238))]
+
+
+ANTARCTIC_PLATES = (802, 804)   # East Antarctica, Marie Byrd Land
+GREENLAND_PLATES = (102,)
+
+
+def _ice_mask(pids, age):
+    """Ice sheets, illustratively, on today's ice-sheet continents: Antarctica from ~34 Ma
+    (Eocene-Oligocene glaciation), Greenland from ~3 Myr. Applied to their land pixels."""
+    ice = np.zeros(pids.shape, bool)
+    if age <= 34:
+        ice |= np.isin(pids, ANTARCTIC_PLATES)
+    if age <= 3:
+        ice |= np.isin(pids, GREENLAND_PLATES)
+    return ice
+
+
+def _rotate_latlon(rot, lat, lon):
+    """Apply a pygplates FiniteRotation to arrays of lat/lon (degrees) with numpy."""
+    if rot.represents_identity_rotation():
+        return lat, lon
+    plat, plon, ang = rot.get_lat_lon_euler_pole_and_angle_degrees()
+    k = np.array([np.cos(np.radians(plat)) * np.cos(np.radians(plon)),
+                  np.cos(np.radians(plat)) * np.sin(np.radians(plon)),
+                  np.sin(np.radians(plat))])
+    a = np.radians(ang)
+    K = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
+    R = np.eye(3) + np.sin(a) * K + (1 - np.cos(a)) * (K @ K)
+    la, lo = np.radians(lat), np.radians(lon)
+    v = np.stack([np.cos(la) * np.cos(lo), np.cos(la) * np.sin(lo), np.sin(la)])
+    v2 = R @ v.reshape(3, -1)
+    lat2 = np.degrees(np.arcsin(np.clip(v2[2], -1, 1))).reshape(lat.shape)
+    lon2 = np.degrees(np.arctan2(v2[1], v2[0])).reshape(lat.shape)
+    return lat2, lon2
+
+
 def _ramp(values: np.ndarray, stops) -> np.ndarray:
     xs = np.array([s[0] for s in stops], float)
     cols = np.array([s[1] for s in stops], float)
@@ -294,6 +342,121 @@ class PaleoModel:
         img.save(buf, "PNG")
         return buf.getvalue(), grid_age
 
+    # ---------------- land relief (today's GEBCO, moved with the plates) ----------------
+
+    @property
+    def relief(self):
+        """(elevation int16 array, res_deg) of the bundled GEBCO file, or None."""
+        if not hasattr(self, "_relief"):
+            path = (_find(self.data_dir, "gebco_*.nc", required=False)
+                    or _find(os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets"), "gebco_*.nc", required=False))
+            self._relief = None
+            if path:
+                ds = xr.open_dataset(path)
+                z = ds["elevation"].values.astype(np.float32)
+                ds.close()
+                self._relief = (z, 180.0 / z.shape[0])
+        return self._relief
+
+    def _sample_relief(self, lat, lon):
+        """Bilinear sample of the relief grid (cell centres, north-up, lon wrap)."""
+        z, res = self.relief
+        ny, nx = z.shape
+        fy = (90.0 - lat) / res - 0.5
+        fx = ((lon + 180.0) % 360.0) / res - 0.5
+        y0 = np.clip(np.floor(fy).astype(int), 0, ny - 2)
+        wy = np.clip(fy - y0, 0, 1)
+        x0 = np.floor(fx).astype(int)
+        wx = fx - x0
+        x0 %= nx
+        x1 = (x0 + 1) % nx
+        return ((1 - wy) * ((1 - wx) * z[y0, x0] + wx * z[y0, x1]) +
+                wy * ((1 - wx) * z[y0 + 1, x0] + wx * z[y0 + 1, x1]))
+
+    def _plate_raster(self, age, extent, out_w, out_h, proj):
+        """Plate ID of the continental (or coastline) polygon covering each pixel at `age` (0 = none),
+        and a mask of pixels inside today's coastlines (land today, ice sheets included)."""
+        from PIL import ImageDraw
+        img = Image.new("I", (out_w, out_h), 0)
+        draw = ImageDraw.Draw(img)
+        land_img = Image.new("L", (out_w, out_h), 0)
+        land_draw = ImageDraw.Draw(land_img)
+        w, e, s, n = extent["west"], extent["east"], extent["south"], extent["north"]
+        if proj == "mercator":
+            y0m, y1m = _merc_y(s), _merc_y(n)
+            ypix = lambda la: (y1m - _merc_y(la)) / (y1m - y0m) * out_h
+        else:
+            ypix = lambda la: (n - la) / (n - s) * out_h
+        sources = [fc for fc in (self.continents, self.coastlines) if fc is not None]
+        for fc in sources:
+            recon = []
+            pygplates.reconstruct(fc, self.rotation_model, recon, float(age))
+            for r in recon:
+                pid = r.get_feature().get_reconstruction_plate_id()
+                g = r.get_reconstructed_geometry()
+                if not isinstance(g, pygplates.PolygonOnSphere):
+                    continue
+                for piece in self._wrapper.wrap(g):
+                    pts = np.array([(p.get_longitude(), p.get_latitude()) for p in piece.get_exterior_points()])
+                    if len(pts) < 3:
+                        continue
+                    yy = ypix(pts[:, 1])
+                    for shift in (0.0, 360.0, -360.0):
+                        lo = pts[:, 0] + shift
+                        if lo.max() < w or lo.min() > e:
+                            continue
+                        xx = (lo - w) / (e - w) * out_w
+                        poly = list(zip(xx.tolist(), yy.tolist()))
+                        draw.polygon(poly, fill=int(pid))
+                        if fc is self.coastlines:
+                            land_draw.polygon(poly, fill=1)
+        return np.array(img, dtype=np.int64), np.array(land_img, dtype=bool)
+
+    def render_land_png(self, age, extent, out_w, out_h, proj="equirectangular", relief_z=3.0):
+        """RGBA PNG of continental crust at `age`: today's GEBCO relief moved with each plate,
+        land tinted by the climate belt of its latitude at `age` (illustrative), shelves by depth."""
+        if self.relief is None:
+            return None
+        lat1, lon1 = pixel_lat_lon(extent, out_w, out_h, proj)
+        lat, lon = np.meshgrid(lat1, lon1, indexing="ij")
+        pids, today_land = self._plate_raster(age, extent, out_w, out_h, proj)
+        elev = np.full(lat.shape, np.nan, np.float32)
+        for pid in np.unique(pids):
+            if pid == 0:
+                continue
+            m = pids == pid
+            la, lo = lat[m], lon[m]
+            if age > 0:
+                rot = self.rotation_model.get_rotation(0.0, int(pid), float(age))  # age -> today
+                la, lo = _rotate_latlon(rot, la, lo)
+            elev[m] = self._sample_relief(la, lo)
+        inside = np.isfinite(elev)
+        z = np.where(inside, elev, 0.0)
+        shade = _horn_shade(np.maximum(z, 0) , lat1, (extent["east"] - extent["west"]) / out_w,
+                            {"zFactor": relief_z, "multidir": True, "altitude": 45})
+        land = inside & (today_land | (z > 0))
+        z = np.where(land, np.maximum(z, 0.0), z)      # land below sea level (e.g. under ice) -> lowland
+        rgb = np.zeros(lat.shape + (3,), np.float32)
+        # land: climate belt at this age, then height, then hillshade
+        base = _ramp(np.abs(lat), CLIMATE_STOPS)
+        ice = land & _ice_mask(pids, age)
+        base[ice] = (238, 242, 246)
+        hi = _ramp(z, HEIGHT_STOPS)
+        t = np.clip((z - 600.0) / 2400.0, 0, 1)[..., None]
+        t = np.where(ice[..., None], 0.0, t)
+        col = base * (1 - t) + hi * t
+        f = (0.62 + 0.5 * shade)[..., None]
+        rgb = np.where(land[..., None], col * f, rgb)
+        # shelves: shallow-water ramp by today's depth, lightly shaded
+        shelf = inside & ~land
+        sh = _ramp(z, SHELF_STOPS)
+        rgb = np.where(shelf[..., None], sh, rgb)
+        rgb = np.clip(rgb, 0, 255).astype(np.uint8)
+        alpha = np.where(inside, 255, 0).astype(np.uint8)
+        buf = io.BytesIO()
+        Image.fromarray(np.dstack([rgb, alpha]), "RGBA").save(buf, "PNG")
+        return buf.getvalue()
+
     # ---------------- vector layers ----------------
 
     def _reconstructed_fc(self, features, age, kind):
@@ -327,6 +490,37 @@ class PaleoModel:
             for sub in sec.get_shared_sub_segments():
                 for g in _wrap_geometry(sub.get_resolved_geometry(), self._wrapper):
                     out.append({"type": "Feature", "properties": {"layer": "plate_boundary", "kind": kind}, "geometry": g})
+        return {"type": "FeatureCollection", "features": out}
+
+    @lru_cache(maxsize=16)
+    def plate_names_layer(self, age: float):
+        """One labelled point per rigid plate at `age`, at the interior centroid of its
+        largest piece, with the plate's total area (million km^2) for filtering."""
+        resolved = []
+        pygplates.resolve_topologies(self.topologies, self.rotation_model, resolved, float(age))
+        plates = {}
+        for r in resolved:
+            if not isinstance(r, pygplates.ResolvedTopologicalBoundary):
+                continue  # deforming networks are not plates
+            poly = r.get_resolved_boundary()
+            feat = r.get_feature()
+            pid = feat.get_reconstruction_plate_id()
+            area = poly.get_area() * EARTH_R_KM ** 2 / 1e6
+            p = plates.setdefault(pid, {"area": 0.0, "best": None, "best_area": -1.0, "name": ""})
+            p["area"] += area
+            if area > p["best_area"]:
+                p.update(best=poly, best_area=area, name=feat.get_name())
+        out = []
+        for pid, p in plates.items():
+            name = clean_plate_name(p["name"])
+            if not name:
+                continue
+            la, lo = p["best"].get_interior_centroid().to_lat_lon()
+            out.append({"type": "Feature",
+                        "properties": {"layer": "plate_name", "name": name, "plate_id": int(pid),
+                                       "area_mkm2": round(p["area"], 2)},
+                        "geometry": {"type": "Point", "coordinates": [lo, la]}})
+        out.sort(key=lambda f: -f["properties"]["area_mkm2"])
         return {"type": "FeatureCollection", "features": out}
 
     def _faults_features(self):
@@ -463,6 +657,26 @@ class PaleoModel:
             w, e = lons.min(), lons.max()
         return {"west": float(w - pad_deg), "east": float(e + pad_deg),
                 "south": float(max(-89.0, lats.min() - pad_deg)), "north": float(min(89.0, lats.max() + pad_deg))}
+
+
+_PLATE_ABBREV = {"NAM": "North America", "SAM": "South America", "AFR": "Africa", "ANT": "Antarctica",
+                 "AUS": "Australia", "EUR": "Eurasia", "IND": "India", "ARB": "Arabia", "PAC": "Pacific"}
+
+
+def clean_plate_name(raw: str) -> str:
+    """Tidy a plate-model feature name for a map label:
+    'Somalia Plate from PB03 GS' -> 'Somalia', 'NAM_5-0Ma' -> 'North America',
+    'Farallon Plate 150-147' -> 'Farallon', 'Capricorn Plate (Kremeer et al 2003 AT)' -> 'Capricorn'."""
+    s = (raw or "").strip()
+    s = re.sub(r"\(.*?\)", " ", s)                       # parenthetical notes / citations
+    s = re.sub(r"\bfrom\b.*$", " ", s, flags=re.I)       # '... from PB03 GS'
+    s = re.sub(r"\b\d+(?:\.\d+)?\s*-\s*\d+(?:\.\d+)?\s*(?:Ma)?\b", " ", s)  # age ranges
+    s = re.sub(r"_[\w-]*", " ", s)                        # '_5-0Ma', '_1_0', 'ARB_001_000' suffixes
+    tokens = [t for t in s.split() if not re.fullmatch(r"[A-Z]{1,3}\d*|NW\d+|\d+|GS|Plate|plate", t)]
+    if not tokens and s.split():
+        tokens = s.split()[:1]
+    name = " ".join(tokens).strip(" -,")
+    return _PLATE_ABBREV.get(name.upper(), name) if name.upper() in _PLATE_ABBREV else name
 
 
 def _iter_coords(g):

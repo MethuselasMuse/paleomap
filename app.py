@@ -38,6 +38,7 @@ def info():
         "grid_ages": sorted(MODEL.age_grid_files),
         "has_faults": bool(MODEL.faults_path),
         "has_continents": MODEL.continents is not None,
+        "has_relief": MODEL.relief is not None,
     })
 
 
@@ -82,12 +83,26 @@ def render():
                 f"Ocean floor from the {grid_age:g} Ma grid ({abs(grid_age - age):g} Myr from {age:g} Ma); "
                 "continents and markers are exact. Add more age grids for an exact match.")
 
+        land_style = b.get("landStyle", "relief")
+        if land_style == "relief" and MODEL.relief is not None:
+            png = MODEL.render_land_png(age, extent, out_w, out_h, b.get("proj", "equirectangular"),
+                                        float(b.get("reliefZ", 3.0)))
+            resp["land_png"] = base64.b64encode(png).decode("ascii")
+            layers = dict(layers, continents=False, coastlines=False)
+        elif land_style == "relief":
+            resp["messages"].append("Relief file (assets/gebco_*.nc) not found: land drawn in flat colours.")
         if layers.get("continents", True):
             resp["continents"] = clip_fc_to_extent(MODEL.continents_layer(age), extent)
         if layers.get("coastlines", True):
             resp["coastlines"] = clip_fc_to_extent(MODEL.coastlines_layer(age), extent)
         if layers.get("plates"):
             resp["plates"] = clip_fc_to_extent(MODEL.plate_boundaries_layer(age), extent)
+        if layers.get("plateNames"):
+            min_area = float(b.get("plateNameMinArea", 4.5))
+            names = MODEL.plate_names_layer(age)
+            names = {"type": "FeatureCollection",
+                     "features": [f for f in names["features"] if f["properties"]["area_mkm2"] >= min_area]}
+            resp["plate_names"] = clip_fc_to_extent(names, extent, margin=0)
         if layers.get("faults"):
             if MODEL.faults_path:
                 resp["faults"] = clip_fc_to_extent(MODEL.faults_layer(age), extent)

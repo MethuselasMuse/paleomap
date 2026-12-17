@@ -47,7 +47,7 @@
     </div>
     <div class="btn-group">
       <button id="fitBtn" class="secondary" title="Set the box around the markers as they were at this age">Fit box to markers</button>
-      <button id="globeBtn" class="secondary">Whole globe</button>
+      <button id="globeBtn" class="secondary" title="-180..180, -90..90: a 2:1 image that wraps a sphere">Whole globe</button>
     </div>
   </div>
 
@@ -67,16 +67,28 @@
     </div>
     <label class="checkbox-row"><input type="checkbox" id="multidir" checked> Multidirectional hillshade</label>
     <div class="row">
+      <label>Land
+        <select id="landStyle">
+          <option value="relief" selected>Relief + climate tint (illustrative)</option>
+          <option value="flat">Flat colours</option>
+        </select>
+      </label>
+      <label>Land relief exaggeration <input type="number" id="reliefZ" value="3" min="0" max="30" step="0.5"></label>
+    </div>
+    <div class="row flat-only">
       <label>Land colour <input type="color" id="landColor" value="#c9c3b4"></label>
       <label>Shelf colour <input type="color" id="shelfColor" value="#a9d8e8"></label>
     </div>
-    <label class="checkbox-row"><input type="checkbox" id="showContinents" checked> Continental crust &amp; shelves (model polygons)</label>
-    <label class="checkbox-row"><input type="checkbox" id="showCoastlines" checked> Land (today's coastlines, moved with their plates)</label>
+    <label class="checkbox-row flat-only"><input type="checkbox" id="showContinents" checked> Continental crust &amp; shelves (model polygons)</label>
+    <label class="checkbox-row flat-only"><input type="checkbox" id="showCoastlines" checked> Land (today's coastlines, moved with their plates)</label>
+    <div class="hint relief-only">Relief: today's GEBCO elevation moved with each plate, so mountains are today's. Land is tinted by its latitude at the chosen age (tropics green, subtropics tan, temperate greens); ice on Antarctica from 34 Ma and Greenland from 3 Ma. Illustrative, not a paleo-climate model.</div>
     <label class="checkbox-row"><input type="checkbox" id="showPlates"> Plate boundaries at this age (model)</label>
     <label class="checkbox-row"><input type="checkbox" id="showFaults"> Active faults (GEM) – MUST ATTRIBUTE Styron &amp; Pagani 2020 / GEM, CC BY-SA</label>
-    <label class="checkbox-row"><input type="checkbox" id="graticule" checked> Graticule</label>
-    <label class="checkbox-row"><input type="checkbox" id="ageLabel" checked> Age label</label>
-    <label class="checkbox-row"><input type="checkbox" id="legend" checked> Legend</label>
+    <div class="row">
+      <label class="checkbox-row" title="Names of plates at least this large, placed inside each plate"><input type="checkbox" id="showPlateNames"> Plate names</label>
+      <label>Min area (M km²) <input type="number" id="plateNameMinArea" value="4.5" min="0" max="100" step="0.5"></label>
+    </div>
+    <label class="checkbox-row" title="Uncheck for a bare equirectangular texture, e.g. to wrap on a three-globe sphere"><input type="checkbox" id="legend" checked> Legend &amp; map furniture (age label, graticule, scale bar)</label>
     <label class="checkbox-row"><input type="checkbox" id="attribution" checked> Attribution</label>
   </div>
 

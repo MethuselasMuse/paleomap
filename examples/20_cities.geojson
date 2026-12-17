@@ -1,0 +1,266 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "label": "Jakarta"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          106.85,
+          -6.21
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "label": "Dhaka"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          90.41,
+          23.81
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "label": "Tokyo"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          139.69,
+          35.69
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "label": "New Delhi"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          77.21,
+          28.61
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "label": "Shanghai"
+      },
+      "geometry": {
+        "label": "Shanghai",
+        "type": "Point",
+        "coordinates": [
+          121.47,
+          31.23
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "label": "Guangzhou"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          113.26,
+          23.13
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "label": "Cairo"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          31.24,
+          30.04
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "label": "Manila"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          120.98,
+          14.6
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "label": "Kolkata"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          88.36,
+          22.57
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "label": "Seoul"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          126.98,
+          37.57
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "label": "São Paulo"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -46.63,
+          -23.55
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "label": "Lima"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -77.04,
+          -12.05
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "label": "Mexico City"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -99.13,
+          19.43
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "label": "New York City"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -74.01,
+          40.71
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "label": "Bogotá"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -74.07,
+          4.71
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "label": "Rio de Janeiro"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -43.17,
+          -22.91
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "label": "Santiago"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -70.67,
+          -33.45
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "label": "Los Angeles"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -118.24,
+          34.05
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "label": "Buenos Aires"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -58.38,
+          -34.6
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "label": "Toronto"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -79.38,
+          43.65
+        ]
+      }
+    }
+  ]
+}
